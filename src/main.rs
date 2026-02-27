@@ -260,6 +260,9 @@ fn action_loop() -> Result<()> {
   println!("Запуск цикла мониторинга...");
 
   while KEEP_RUNNING.load(Ordering::Relaxed) {
+    while PAUSED.load(Ordering::Relaxed) {
+      std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     unsafe {
       if let Ok(hwnd) = FindWindowW(class_ptr, PCWSTR::null()) {
         let active_hwnd = GetForegroundWindow();
@@ -286,12 +289,13 @@ fn action_loop() -> Result<()> {
         }
       }
     }
-    sleep(Duration::from_millis(300)); // Задержка итерации
+    sleep(Duration::from_millis(600)); // Задержка итерации
   }
   Ok(())
 }
 
 static KEEP_RUNNING: AtomicBool = AtomicBool::new(false);
+static PAUSED: AtomicBool = AtomicBool::new(false);
 
 unsafe extern "system" fn low_level_keyboard_proc(
   n_code: i32,
@@ -301,25 +305,39 @@ unsafe extern "system" fn low_level_keyboard_proc(
   if n_code == HC_ACTION as i32 {
     let kb = unsafe { *(l_param.0 as *const KBDLLHOOKSTRUCT) };
 
-    if w_param.0 as u32 == WM_KEYDOWN {
-      match kb.vkCode {
+    match w_param.0 as u32 {
+      WM_KEYDOWN => match kb.vkCode {
+        // F2 — старт / стоп потока
         code if code == VK_F2.0 as u32 => {
           let is_running = KEEP_RUNNING.load(Ordering::Relaxed);
 
           if !is_running {
-            // Запускаем
             KEEP_RUNNING.store(true, Ordering::Relaxed);
             thread::spawn(|| {
               let _ = action_loop();
-              // Когда функция завершится, поток сам закроется!
             });
           } else {
-            // Останавливаем
             KEEP_RUNNING.store(false, Ordering::Relaxed);
           }
         }
+
+        // F3 — пауза при удержании
+        code if code == VK_LSHIFT.0 as u32 => {
+          PAUSED.store(true, Ordering::Relaxed);
+        }
+
         _ => {}
-      }
+      },
+
+      WM_KEYUP => match kb.vkCode {
+        // Отпускаем F3 — продолжаем
+        code if code == VK_LSHIFT.0 as u32 => {
+          PAUSED.store(false, Ordering::Relaxed);
+        }
+        _ => {}
+      },
+
+      _ => {}
     }
   }
   unsafe { CallNextHookEx(None, n_code, w_param, l_param) }
