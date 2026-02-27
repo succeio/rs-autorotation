@@ -11,10 +11,7 @@ use std::{
   time::Duration,
 };
 
-// use std::thread;
-// use std::time::Duration;
-
-use enigo::{Direction::Click, Enigo, Key, Keyboard, Settings};
+use enigo::{Direction::Click, Enigo, Keyboard, Settings};
 
 pub struct DxgiFrameCapturer {
   device: ID3D11Device,
@@ -137,6 +134,115 @@ impl DxgiFrameCapturer {
   }
 }
 
+struct Coord {
+  x: i32,
+  y: i32,
+}
+
+struct Spell {
+  name: String,
+  coord: Coord,
+  key: Option<enigo::Key>,
+}
+
+fn process_action(
+  capturer: &mut DxgiFrameCapturer,
+  enigo: &mut Enigo,
+  hwnd: HWND,
+) -> windows::core::Result<()> {
+  const TARGET_COLOR: [u8; 3] = [255, 0, 14];
+
+  let rot: Vec<Spell> = vec![
+    Spell {
+      // если горит, то церь нельзя атакова
+      // поэтому будет вечно break на старте цикла
+      name: "Допустимая цель".to_string(),
+      coord: Coord { x: 1162, y: 762 },
+      key: None,
+    },
+    Spell {
+      name: "Прерывание заклинания".to_string(),
+      coord: Coord { x: 1364, y: 762 },
+      key: Some(enigo::Key::F12),
+    },
+    Spell {
+      name: "Извержение скверны".to_string(),
+      coord: Coord { x: 1430, y: 762 },
+      key: Some(enigo::Key::F6),
+    },
+    Spell {
+      name: "Клинок скверны".to_string(),
+      coord: Coord { x: 1406, y: 762 },
+      key: Some(enigo::Key::F5),
+    },
+    Spell {
+      name: "Бросок боевого клинка".to_string(),
+      coord: Coord { x: 1386, y: 762 },
+      key: Some(enigo::Key::F1),
+    },
+    Spell {
+      name: "Кольцо хаоса".to_string(),
+      coord: Coord { x: 1340, y: 762 },
+      key: Some(enigo::Key::F3),
+    },
+    Spell {
+      name: "Пронзающий взгляд".to_string(),
+      coord: Coord { x: 1227, y: 762 },
+      key: Some(enigo::Key::F8),
+    },
+    Spell {
+      name: "Танец клинков".to_string(),
+      coord: Coord { x: 1251, y: 762 },
+      key: Some(enigo::Key::F9),
+    },
+    Spell {
+      name: "Удар хаоса".to_string(),
+      coord: Coord { x: 1204, y: 762 },
+      key: Some(enigo::Key::F10),
+    },
+    Spell {
+      name: "Артефакт".to_string(),
+      coord: Coord { x: 1295, y: 762 },
+      key: Some(enigo::Key::F11),
+    },
+  ];
+
+  // Проходим по вектору
+  for spell in rot {
+    match capturer.get_pixel_from_window(hwnd, spell.coord.x, spell.coord.y) {
+      Ok(rgb) => {
+        // Сравниваем полученный цвет с эталоном заклинания
+        if rgb == TARGET_COLOR {
+          println!(
+            "Сработало: {}! Цвет совпал. Нажимаем {:?}",
+            spell.name, spell.key
+          );
+
+          // Нажимаем клавишу
+          match spell.key {
+            Some(k) => {
+              let _ = enigo.key(k, Click);
+            }
+            None => {}
+          }
+          break;
+        }
+      }
+      Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
+        // Если таймаут, просто идем к следующему кадру/заклинанию
+        continue;
+      }
+      Err(e) => {
+        // Если ошибка захвата критическая (например, потеря устройства)
+        // пробрасываем её наверх для пересоздания capturer
+        return Err(e);
+      }
+    }
+  }
+
+  Ok(())
+}
+
 fn action_loop() -> Result<()> {
   let mut capturer = DxgiFrameCapturer::new()?;
 
@@ -158,31 +264,21 @@ fn action_loop() -> Result<()> {
       if let Ok(hwnd) = FindWindowW(class_ptr, PCWSTR::null()) {
         let active_hwnd = GetForegroundWindow();
         if hwnd == active_hwnd {
-          match capturer.get_pixel_from_window(hwnd, 1183, 762) {
-            Ok(rgb) => {
-              // Печатаем цвет ДО нажатия, чтобы знать на чем споткнулось
-              println!("Цвет пикселя: #{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]);
+          if let Err(e) = process_action(&mut capturer, &mut enigo, hwnd) {
+            eprintln!("Критическая ошибка: {}. Пересоздаем...", e);
 
-              // Заменяем unwrap на безопасный игнор или логирование
-              let _ = enigo.key(Key::F1, Click);
-            }
-            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {}
-            Err(e) => {
-              eprintln!("Ошибка захвата: {}. Пересоздаем дубликатор...", e);
+            drop(capturer);
 
-              drop(capturer);
-
-              loop {
-                match DxgiFrameCapturer::new() {
-                  Ok(new_cap) => {
-                    capturer = new_cap;
-                    println!("Дубликатор успешно пересоздан.");
-                    break; // Выходим из внутреннего цикла пересоздания
-                  }
-                  Err(err) => {
-                    eprintln!("Не удалось пересоздать: {}. Повтор через 1 сек...", err);
-                    sleep(Duration::from_secs(1));
-                  }
+            loop {
+              match DxgiFrameCapturer::new() {
+                Ok(new_cap) => {
+                  capturer = new_cap;
+                  println!("Дубликатор успешно пересоздан.");
+                  break; // Выходим из внутреннего цикла пересоздания
+                }
+                Err(err) => {
+                  eprintln!("Не удалось пересоздать: {}. Повтор через 1 сек...", err);
+                  sleep(Duration::from_secs(1));
                 }
               }
             }
