@@ -13,6 +13,8 @@ use std::{
 
 use enigo::{Direction::Click, Enigo, Keyboard, Settings};
 
+mod rotation;
+
 pub struct DxgiFrameCapturer {
   device: ID3D11Device,
   context: ID3D11DeviceContext,
@@ -134,17 +136,6 @@ impl DxgiFrameCapturer {
   }
 }
 
-struct Coord {
-  x: i32,
-  y: i32,
-}
-
-struct Spell {
-  name: String,
-  coord: Coord,
-  key: Option<enigo::Key>,
-}
-
 fn process_action(
   capturer: &mut DxgiFrameCapturer,
   enigo: &mut Enigo,
@@ -152,64 +143,9 @@ fn process_action(
 ) -> windows::core::Result<()> {
   const TARGET_COLOR: [u8; 3] = [255, 0, 14];
 
-  let rot: Vec<Spell> = vec![
-    Spell {
-      // если горит, то церь нельзя атакова
-      // поэтому будет вечно break на старте цикла
-      name: "Допустимая цель".to_string(),
-      coord: Coord { x: 1162, y: 762 },
-      key: None,
-    },
-    Spell {
-      name: "Прерывание заклинания".to_string(),
-      coord: Coord { x: 1364, y: 762 },
-      key: Some(enigo::Key::F12),
-    },
-    Spell {
-      name: "Извержение скверны".to_string(),
-      coord: Coord { x: 1430, y: 762 },
-      key: Some(enigo::Key::F6),
-    },
-    Spell {
-      name: "Клинок скверны".to_string(),
-      coord: Coord { x: 1406, y: 762 },
-      key: Some(enigo::Key::F5),
-    },
-    Spell {
-      name: "Бросок боевого клинка".to_string(),
-      coord: Coord { x: 1386, y: 762 },
-      key: Some(enigo::Key::F1),
-    },
-    Spell {
-      name: "Кольцо хаоса".to_string(),
-      coord: Coord { x: 1340, y: 762 },
-      key: Some(enigo::Key::F3),
-    },
-    Spell {
-      name: "Пронзающий взгляд".to_string(),
-      coord: Coord { x: 1227, y: 762 },
-      key: Some(enigo::Key::F8),
-    },
-    Spell {
-      name: "Танец клинков".to_string(),
-      coord: Coord { x: 1251, y: 762 },
-      key: Some(enigo::Key::F9),
-    },
-    Spell {
-      name: "Удар хаоса".to_string(),
-      coord: Coord { x: 1204, y: 762 },
-      key: Some(enigo::Key::F10),
-    },
-    Spell {
-      name: "Артефакт".to_string(),
-      coord: Coord { x: 1295, y: 762 },
-      key: Some(enigo::Key::F11),
-    },
-  ];
-
   // Проходим по вектору
-  for spell in rot {
-    match capturer.get_pixel_from_window(hwnd, spell.coord.x, spell.coord.y) {
+  for spell in rotation::DH {
+    match capturer.get_pixel_from_window(hwnd, spell.coordinates.x, spell.coordinates.y) {
       Ok(rgb) => {
         // Сравниваем полученный цвет с эталоном заклинания
         if rgb == TARGET_COLOR {
